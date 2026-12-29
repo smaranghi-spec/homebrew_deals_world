@@ -8,6 +8,9 @@ on:
 jobs:
   scan-and-post:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homebrew_deals_bot
 
     steps:
       - name: Checkout repository
@@ -24,7 +27,7 @@ jobs:
       - name: Restore SQLite dedupe database cache
         uses: actions/cache@v4
         with:
-          path: data
+          path: homebrew_deals_bot/data
           key: homebrew-deals-db-${{ github.run_id }}
           restore-keys: |
             homebrew-deals-db-
