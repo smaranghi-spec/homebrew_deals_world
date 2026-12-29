@@ -1,0 +1,55 @@
+name: Homebrew Deals Worldwide Cron
+
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+
+jobs:
+  scan-and-post:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore SQLite dedupe database cache
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: homebrew-deals-db-${{ github.run_id }}
+          restore-keys: |
+            homebrew-deals-db-
+
+      - name: Scan worldwide sources and publish new deals
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          CHANNEL_INVITE_URL: ${{ secrets.CHANNEL_INVITE_URL }}
+          AMAZON_TAG_IT: ${{ secrets.AMAZON_TAG_IT }}
+          AMAZON_TAG_US: ${{ secrets.AMAZON_TAG_US }}
+          AMAZON_TAG_UK: ${{ secrets.AMAZON_TAG_UK }}
+          AMAZON_TAG_DE: ${{ secrets.AMAZON_TAG_DE }}
+          AMAZON_TAG_FR: ${{ secrets.AMAZON_TAG_FR }}
+          AMAZON_TAG_ES: ${{ secrets.AMAZON_TAG_ES }}
+          AMAZON_TAG_CA: ${{ secrets.AMAZON_TAG_CA }}
+          AMAZON_TAG_AU: ${{ secrets.AMAZON_TAG_AU }}
+          EBAY_CAMPID: ${{ secrets.EBAY_CAMPID }}
+          ALIEXPRESS_DEEPLINK_TEMPLATE: ${{ secrets.ALIEXPRESS_DEEPLINK_TEMPLATE }}
+          MERCHANT_AFFILIATE_TEMPLATES: ${{ secrets.MERCHANT_AFFILIATE_TEMPLATES }}
+          MAX_POSTS_PER_RUN: "4"
+          MIN_DEAL_SCORE: "48"
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHANNEL_ID" ]; then
+            echo "Missing GitHub Secrets: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          python main.py --once
