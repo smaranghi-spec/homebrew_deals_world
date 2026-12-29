@@ -1,0 +1,61 @@
+# Optional 100% Free Channel Auto-Poster via GitHub Actions
+# Copy this file to: .github/workflows/homebrew-deals-cron.yml
+# Then add Repository Secrets in GitHub -> Settings -> Secrets and variables -> Actions:
+#   - TELEGRAM_BOT_TOKEN
+#   - TELEGRAM_CHANNEL_ID
+#   - AMAZON_TAG_US, AMAZON_TAG_UK, AMAZON_TAG_DE, AMAZON_TAG_IT, etc. (optional)
+#   - MERCHANT_AFFILIATE_TEMPLATES (optional JSON)
+
+name: Homebrew Deals Worldwide Cron
+
+on:
+  schedule:
+    # Runs every 2 hours
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+
+jobs:
+  scan-and-post:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homebrew_deals_bot
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore SQLite dedupe database cache
+        uses: actions/cache@v4
+        with:
+          path: homebrew_deals_bot/data
+          key: homebrew-deals-db-${{ github.run_id }}
+          restore-keys: |
+            homebrew-deals-db-
+
+      - name: Scan worldwide sources and post new deals
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          AMAZON_TAG_US: ${{ secrets.AMAZON_TAG_US }}
+          AMAZON_TAG_UK: ${{ secrets.AMAZON_TAG_UK }}
+          AMAZON_TAG_DE: ${{ secrets.AMAZON_TAG_DE }}
+          AMAZON_TAG_IT: ${{ secrets.AMAZON_TAG_IT }}
+          AMAZON_TAG_FR: ${{ secrets.AMAZON_TAG_FR }}
+          AMAZON_TAG_ES: ${{ secrets.AMAZON_TAG_ES }}
+          AMAZON_TAG_CA: ${{ secrets.AMAZON_TAG_CA }}
+          AMAZON_TAG_AU: ${{ secrets.AMAZON_TAG_AU }}
+          EBAY_CAMPID: ${{ secrets.EBAY_CAMPID }}
+          ALIEXPRESS_DEEPLINK_TEMPLATE: ${{ secrets.ALIEXPRESS_DEEPLINK_TEMPLATE }}
+          MERCHANT_AFFILIATE_TEMPLATES: ${{ secrets.MERCHANT_AFFILIATE_TEMPLATES }}
+          MAX_POSTS_PER_RUN: "4"
+          MIN_DEAL_SCORE: "48"
+        run: python main.py --once

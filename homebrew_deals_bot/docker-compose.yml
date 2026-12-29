@@ -1,0 +1,15 @@
+services:
+  homebrew-deals-bot:
+    build: .
+    container_name: homebrew-deals-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
