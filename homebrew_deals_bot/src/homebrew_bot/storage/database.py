@@ -222,6 +222,39 @@ class Database:
             source_keys = next_keys
         return selected
 
+    def get_top_deals_since(self, days: int = 7, limit: int = 5) -> list[Deal]:
+        """Return top-scoring deals from the last N days, interleaved across regions."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        rows = self._conn.execute(
+            """
+            SELECT * FROM deals
+            WHERE created_at >= ?
+            ORDER BY score DESC, discount_percent DESC, id DESC
+            LIMIT ?
+            """,
+            (cutoff, max(limit * 5, 25)),
+        ).fetchall()
+        candidates = [self._row_to_deal(r) for r in rows]
+        if len(candidates) <= limit:
+            return candidates
+
+        by_region: dict[str, list[Deal]] = {}
+        for deal in candidates:
+            by_region.setdefault(deal.region, []).append(deal)
+
+        selected: list[Deal] = []
+        keys = list(by_region.keys())
+        while len(selected) < limit and keys:
+            next_keys: list[str] = []
+            for key in keys:
+                bucket = by_region[key]
+                if bucket and len(selected) < limit:
+                    selected.append(bucket.pop(0))
+                if bucket:
+                    next_keys.append(key)
+            keys = next_keys
+        return selected
+
     def get_recent_deals(
         self,
         region: str = "GLOBAL",
