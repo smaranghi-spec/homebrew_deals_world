@@ -48,6 +48,9 @@ jobs:
           EBAY_CAMPID: ${{ secrets.EBAY_CAMPID }}
           ALIEXPRESS_DEEPLINK_TEMPLATE: ${{ secrets.ALIEXPRESS_DEEPLINK_TEMPLATE }}
           MERCHANT_AFFILIATE_TEMPLATES: ${{ secrets.MERCHANT_AFFILIATE_TEMPLATES }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+          BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
           MAX_POSTS_PER_RUN: "4"
           MIN_DEAL_SCORE: "48"
         run: |
