@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 from typing import Optional
+from urllib.parse import quote
 
 import httpx
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -38,8 +39,17 @@ class TelegramPublisher:
         self.db = db
 
     def _build_deal_keyboard(self, deal: Deal) -> InlineKeyboardMarkup:
+        share_text = f"🍺 {deal.title}"
+        if deal.price_text:
+            share_text += f" ({deal.price_text})"
+        share_target = self.settings.channel_invite_url or deal.affiliate_url
+        share_url = f"https://t.me/share/url?url={quote(share_target, safe='')}&text={quote(share_text, safe='')}"
+
         buttons = [
-            [InlineKeyboardButton(f"🛒 Grab Deal at {deal.merchant}", url=deal.affiliate_url)]
+            [
+                InlineKeyboardButton(f"🛒 Grab Deal at {deal.merchant}", url=deal.affiliate_url),
+                InlineKeyboardButton("📤 Share", url=share_url),
+            ]
         ]
         if self.settings.channel_invite_url:
             buttons.append(
