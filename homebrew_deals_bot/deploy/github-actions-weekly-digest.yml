@@ -1,0 +1,43 @@
+# Optional Weekly Top 5 Deals Recap (Sundays at 18:00 UTC)
+# Copy to .github/workflows/homebrew-weekly-digest.yml in your repo
+
+name: Homebrew Deals Weekly Digest
+
+on:
+  schedule:
+    - cron: "0 18 * * 0"
+  workflow_dispatch:
+
+jobs:
+  weekly-digest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homebrew_deals_bot
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore SQLite database cache
+        uses: actions/cache@v4
+        with:
+          path: homebrew_deals_bot/data
+          key: homebrew-deals-digest-${{ github.run_id }}
+          restore-keys: |
+            homebrew-deals-db-
+
+      - name: Publish Top 5 Deals of the Week
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          CHANNEL_INVITE_URL: ${{ secrets.CHANNEL_INVITE_URL }}
+        run: python main.py --weekly-digest
