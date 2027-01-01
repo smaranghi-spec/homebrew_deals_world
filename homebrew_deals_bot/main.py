@@ -23,7 +23,11 @@ if str(SRC_DIR) not in sys.path:
 
 from homebrew_bot.config import Settings, load_settings
 from homebrew_bot.models import Deal, RawDeal, SourceConfig, UserProfile
-from homebrew_bot.services.formatter import format_deal_channel_post, format_scan_report
+from homebrew_bot.services.formatter import (
+    format_deal_channel_post,
+    format_scan_report,
+    format_weekly_digest,
+)
 from homebrew_bot.services.pipeline import DealPipeline
 from homebrew_bot.storage.database import Database
 
@@ -210,6 +214,45 @@ async def run_offline_demo(settings: Settings) -> None:
     db.close()
 
 
+async def run_weekly_digest(settings: Settings, dry_run: bool = False) -> None:
+    """Publish a weekly Top 5 Homebrewing Deals recap to the Telegram channel."""
+    db = Database(settings.database_path)
+    try:
+        top_deals = db.get_top_deals_since(days=7, limit=5)
+        if not top_deals:
+            print("No deals found in the last 7 days for weekly digest.")
+            return
+        text = format_weekly_digest(
+            deals=top_deals,
+            brand_name=settings.bot_brand_name,
+            disclosure=settings.affiliate_disclosure,
+        )
+        if dry_run:
+            print("\n" + "=" * 72)
+            print("[DRY-RUN WEEKLY DIGEST]")
+            print("-" * 72)
+            print(text)
+            print("=" * 72)
+            return
+
+        from telegram import Bot
+        from telegram.constants import ParseMode
+
+        if not settings.telegram_bot_token or "REPLACE_WITH" in settings.telegram_bot_token:
+            raise RuntimeError("TELEGRAM_BOT_TOKEN is required for --weekly-digest.")
+
+        bot = Bot(token=settings.telegram_bot_token)
+        async with bot:
+            await bot.send_message(
+                chat_id=settings.telegram_channel_id,
+                text=text,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=True,
+            )
+    finally:
+        db.close()
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         try:
@@ -220,6 +263,7 @@ def main() -> None:
     parser.add_argument("--once", action="store_true", help="Run one scan + channel publish cycle and exit")
     parser.add_argument("--dry-run", action="store_true", help="Fetch live feeds and print formatted posts locally")
     parser.add_argument("--demo", action="store_true", help="Run offline demo with sample worldwide deals")
+    parser.add_argument("--weekly-digest", action="store_true", help="Publish Top 5 Deals of the Week recap")
     args = parser.parse_args()
 
     settings = load_settings(base_dir=PROJECT_ROOT)
@@ -232,6 +276,10 @@ def main() -> None:
 
     if args.demo:
         asyncio.run(run_offline_demo(settings))
+        return
+
+    if args.weekly_digest:
+        asyncio.run(run_weekly_digest(settings, dry_run=args.dry_run))
         return
 
     if args.dry_run or args.once:
