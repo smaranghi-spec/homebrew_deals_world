@@ -3,9 +3,30 @@
 from __future__ import annotations
 
 from html import escape
+import re
 from typing import Optional
 
 from ..models import CATEGORIES, REGION_LABELS, Deal, ScanReport, UserProfile
+
+
+BOILERPLATE_RE = re.compile(
+    r"(?:The post\s+.+?\s+appeared first on\s+.+?\.?$|Continue reading.*$|Read more.*$)",
+    re.IGNORECASE,
+)
+
+
+def clean_summary_text(summary: str, title: str = "", max_len: int = 190) -> str:
+    """Remove RSS boilerplate, duplicate title prefixes, and trim cleanly at word boundary."""
+    text = " ".join((summary or "").split())
+    text = BOILERPLATE_RE.sub("", text).strip()
+    if title and text.lower().startswith(title.lower()[:40]):
+        trimmed = text[len(title) :].lstrip(" :-–—•|")
+        if len(trimmed) >= 25:
+            text = trimmed
+    if len(text) > max_len:
+        cut = text[: max_len - 3].rsplit(" ", 1)[0].rstrip(" ,.;:-")
+        text = (cut or text[: max_len - 3]).rstrip() + "..."
+    return text
 
 
 def _score_badge(score: int) -> str:
@@ -55,10 +76,8 @@ def format_deal_channel_post(
     lines.append(f"📂 Category: {escape(cat_label)}")
 
     if deal.summary:
-        clean_summary = " ".join(deal.summary.split())
-        if len(clean_summary) > 190:
-            clean_summary = clean_summary[:187].rstrip() + "..."
-        if clean_summary.lower() != deal.title.lower():
+        clean_summary = clean_summary_text(deal.summary, title=deal.title, max_len=190)
+        if clean_summary and clean_summary.lower() != deal.title.lower():
             lines.append("")
             lines.append(f"<i>{escape(clean_summary)}</i>")
 
@@ -173,3 +192,36 @@ def format_stats_message(stats: dict[str, object], is_admin: bool = False, autop
         lines.append(f"🕒 Last scan (UTC): <code>{escape(str(last_scan))}</code>")
 
     return "\n".join(lines)
+
+
+def format_weekly_digest(
+    deals: list[Deal],
+    brand_name: str = "Homebrew Deals Worldwide",
+    disclosure: str = "",
+) -> str:
+    """Format a high-engagement weekly Top Deals recap post for the channel."""
+    if not deals:
+        return ""
+
+    lines = [
+        f"🏆 <b>TOP {len(deals)} HOMEBREWING DEALS OF THE WEEK</b>",
+        f"<i>Curated by {escape(brand_name)}</i>",
+        "",
+    ]
+    medals = ("🥇", "🥈", "🥉", "4️⃣", "5️⃣")
+    for idx, deal in enumerate(deals):
+        medal = medals[idx] if idx < len(medals) else f"{idx + 1}."
+        flag = REGION_LABELS.get(deal.region, "🌍").split(" ")[0]
+        price_part = f" — <b>{escape(deal.price_text)}</b>" if deal.price_text else ""
+        disc_part = f" (<b>-{deal.discount_percent}%</b>)" if deal.discount_percent else ""
+        lines.append(
+            f"{medal} {flag} <a href=\"{escape(deal.affiliate_url, quote=True)}\">"
+            f"<b>{escape(deal.title)}</b></a>{price_part}{disc_part}\n"
+            f"    🏪 {escape(deal.merchant)} • {escape(CATEGORIES.get(deal.category, deal.category))}"
+        )
+        lines.append("")
+
+    lines.append("#homebrewing #weeklydeals #worldwide")
+    if disclosure:
+        lines.append(f"<i>{escape(disclosure)}</i>")
+    return "\n".join(lines).strip()
