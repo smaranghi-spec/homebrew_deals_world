@@ -83,6 +83,9 @@ class Settings:
     sources_config_path: Path
     log_level: str
     affiliate: AffiliateConfig
+    discord_webhook_url: str = ""
+    bluesky_handle: str = ""
+    bluesky_app_password: str = ""
     sources: list[SourceConfig] = field(default_factory=list)
 
 
@@ -191,5 +194,8 @@ def load_settings(base_dir: Path | None = None, env_file: Path | None = None) ->
         sources_config_path=sources_path,
         log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
         affiliate=affiliate,
+        discord_webhook_url=os.getenv("DISCORD_WEBHOOK_URL", "").strip(),
+        bluesky_handle=os.getenv("BLUESKY_HANDLE", "").strip(),
+        bluesky_app_password=os.getenv("BLUESKY_APP_PASSWORD", "").strip(),
         sources=load_sources(sources_path),
     )
