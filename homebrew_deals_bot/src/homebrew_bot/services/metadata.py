@@ -5,10 +5,50 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import unescape
 from html.parser import HTMLParser
+import re
 from typing import Optional
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
-from .affiliate import is_safe_public_url
+from .affiliate import is_safe_public_url, strip_www
+
+
+INTERMEDIARY_DEAL_DOMAINS: set[str] = {
+    "homebrewfinds.com",
+    "ozbargain.com.au",
+    "hotukdeals.com",
+    "mydealz.de",
+    "dealabs.com",
+    "chollometro.com",
+    "nl.pepper.com",
+    "forums.redflagdeals.com",
+}
+
+DIRECT_MERCHANT_DOMAINS: tuple[str, ...] = (
+    "amazon.",
+    "amzn.to",
+    "a.co",
+    "morebeer.com",
+    "northernbrewer.com",
+    "homebrewing.org",
+    "brewhardware.com",
+    "kegland.com.au",
+    "yakimavalleyhops.com",
+    "williamsbrewing.com",
+    "braumarkt.com",
+    "brouwland.com",
+    "themaltmiller.co.uk",
+    "geterbrewed.com",
+    "aliexpress.com",
+    "aliexpress.us",
+    "ebay.",
+    "beerewine.it",
+    "bacbrewing.com",
+    "polsinelli.it",
+    "pinta.it",
+    "mashcamp.shop",
+)
+
+HREF_PATTERN = re.compile(r'<a[^>]+href=["\'](https?://[^"\']+)["\']', re.IGNORECASE)
 
 
 @dataclass
@@ -17,6 +57,7 @@ class PageMetadata:
     description: str = ""
     image_url: Optional[str] = None
     price: Optional[str] = None
+    merchant_url: Optional[str] = None
 
 
 class _MetaParser(HTMLParser):
@@ -87,7 +128,25 @@ def parse_html_metadata(html_text: str, base_url: str) -> PageMetadata:
     if parser.og_price:
         price = f"{parser.og_currency} {parser.og_price}".strip() if parser.og_currency else f"${parser.og_price}"
 
-    return PageMetadata(title=title, description=desc, image_url=image_url, price=price)
+    merchant_url: Optional[str] = None
+    base_host = strip_www(urlparse(base_url).netloc)
+    if base_host in INTERMEDIARY_DEAL_DOMAINS:
+        for m in HREF_PATTERN.finditer(html_text[:150_000]):
+            cand = unescape(m.group(1)).strip()
+            cand_host = strip_www(urlparse(cand).netloc)
+            if cand_host == base_host or not is_safe_public_url(cand):
+                continue
+            if any(hint in cand_host for hint in DIRECT_MERCHANT_DOMAINS):
+                merchant_url = cand
+                break
+
+    return PageMetadata(
+        title=title,
+        description=desc,
+        image_url=image_url,
+        price=price,
+        merchant_url=merchant_url,
+    )
 
 
 async def fetch_page_metadata(url: str, client: object) -> PageMetadata:
