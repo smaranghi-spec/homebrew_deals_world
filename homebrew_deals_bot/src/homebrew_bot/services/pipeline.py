@@ -20,9 +20,10 @@ from ..sources.store_collectors import (
     WooCommerceDealCollector,
 )
 from ..storage.database import Database
-from .affiliate import AffiliateEngine, is_safe_public_url
+from .affiliate import AffiliateEngine, is_safe_public_url, strip_www
 from .classifier import classify_deal
-from .metadata import fetch_page_metadata
+from .crosspost import CrossPoster
+from .metadata import INTERMEDIARY_DEAL_DOMAINS, fetch_page_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,7 @@ class DealPipeline:
             config=settings.affiliate,
             resolve_redirects=settings.resolve_redirects,
         )
+        self.crossposter = CrossPoster(settings)
 
     def is_autopost_enabled(self) -> bool:
         stored = self.db.get_setting("autopost_enabled", "")
@@ -154,7 +156,7 @@ class DealPipeline:
             )
 
         if publish and publisher is not None and (force_publish or self.is_autopost_enabled()):
-            posted, alerts = await self.publish_pending_deals(publisher)
+            posted, alerts = await self.publish_pending_deals(publisher, client=client)
             report.deals_posted = posted
             report.alerts_sent = alerts
 
@@ -196,6 +198,25 @@ class DealPipeline:
         if not classification.accepted:
             return None, "filtered"
 
+        # Enrich accepted deals: extract direct merchant link from deal blogs & HD og:image
+        image_url = raw.image_url
+        if client is not None and self.settings.resolve_redirects:
+            from urllib.parse import urlparse
+
+            host = strip_www(urlparse(aff.resolved_url).netloc)
+            needs_merchant = host in INTERMEDIARY_DEAL_DOMAINS
+            needs_image = not image_url
+            if needs_merchant or needs_image:
+                meta = await fetch_page_metadata(aff.resolved_url, client=client)
+                if needs_image and meta.image_url:
+                    image_url = meta.image_url
+                if needs_merchant and meta.merchant_url:
+                    direct_resolved = await self.affiliate.resolve_url(meta.merchant_url, client=client)
+                    direct_aff = self.affiliate.rewrite(meta.merchant_url, resolved_url=direct_resolved)
+                    aff = direct_aff
+                    if direct_aff.region_detected:
+                        classification.region = direct_aff.region_detected
+
         deal = Deal(
             fingerprint=aff.fingerprint,
             title=raw.title,
@@ -213,7 +234,7 @@ class DealPipeline:
             discount_percent=classification.discount_percent,
             coupon_code=classification.coupon_code,
             currency=classification.currency,
-            image_url=raw.image_url,
+            image_url=image_url,
             asin=aff.asin,
             published_at=raw.published_at,
         )
@@ -223,8 +244,12 @@ class DealPipeline:
             return None, "duplicate"
         return saved, "saved"
 
-    async def publish_pending_deals(self, publisher: DealPublisher) -> tuple[int, int]:
-        """Publish top unposted deals to the channel and dispatch matching user DM alerts."""
+    async def publish_pending_deals(
+        self,
+        publisher: DealPublisher,
+        client: object | None = None,
+    ) -> tuple[int, int]:
+        """Publish top unposted deals to the channel, cross-post if configured, and send DM alerts."""
         pending = self.db.get_unposted_deals(
             min_score=self.settings.min_deal_score,
             limit=self.settings.max_posts_per_run,
@@ -240,6 +265,9 @@ class DealPipeline:
             if deal.id is not None:
                 self.db.mark_deal_posted(deal.id, msg_id)
             posted_count += 1
+
+            if client is not None and self.crossposter.enabled:
+                await self.crossposter.post_deal(deal, client=client)
 
             # Dispatch instant DM alerts to matching subscribers
             matches = self.db.find_matching_alert_users(deal)
